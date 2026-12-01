@@ -2827,3 +2827,24 @@ context_for_next_session:
   - "sweep_py_splice_markdown_table_NOT_TOUCHED_275_IS_A_JT_DECISION_REVISIT"
 followups: []
 ---
+
+---
+session: 2026-12-01T08:28Z
+issue: 279
+branch: session/2026-11-30-0825-issue-279
+focus: ATOMIC_WRITERS_REFUSED_DEV_NULL_AND_RENAMED_A_REGULAR_FILE_OVER_A_FIFO_NOW_AN_EXISTING_NON_REGULAR_NON_DIRECTORY_TARGET_IS_WRITTEN_STRAIGHT_THROUGH
+phase: shipped
+delta:
+  files_changed: 2
+  tests_added: 58
+  suite: "3.12 CI-shaped (.[dev]) 1577 passed / 49 skipped; 3.11 .[dev] 1577 / 49; ruff check + format clean"
+decisions_made: []
+measured: "main bbdb943 (macOS non-root, 3.12): atomic_write_text/_bytes/_bytes_many and check_writable on /dev/null -> PermissionError(1); the three writers on a FIFO with a reader returned, left a regular file, reader got b''. After: /dev/null accepted by all four, FIFO reader got b'hello' and the path is still a FIFO. Revert probe (io_utils.py, pycache cleared): 30 red / 28 green; green = 6 write_text parity + 15 regular/missing/0444/directory/file-parent controls + 4 unwritable-FIFO arms already answered by the 277 refusal + 1 check_writable does-not-block + 2 many-writer staging arms. Wrong-fix probe (device written while staging): both many-writer arms red. PR #280."
+context_for_next_session:
+  - "_is_passthrough_target_RUNS_ON_THE_RESOLVED_TARGET_FIRST_IN__stage_AND_check_writable_AND__stage_RETURNS_temp_None_FOR_IT"
+  - "atomic_write_bytes_many_WRITES_A_DEVICE_IN_THE_RENAME_PHASE_SO_A_STAGING_FAILURE_LEAVES_IT_UNWRITTEN"
+  - "check_writable_ANSWERS_A_DEVICE_OR_FIFO_FROM_os_access_W_OK_AND_NEVER_OPENS_IT_OR_TOUCHES_THE_PARENT"
+  - "FIFO_TESTS_OPEN_THE_READ_END_NON_BLOCKING_BEFORE_THE_WRITER_RUNS_SO_NO_ARM_CAN_HANG"
+  - "sweep_aggregate_out_FIFO_HANGS_ON_THE_MARKER_READ_IN_cli_py_FILED_AS_281_NOT_FIXED_HERE"
+followups: ["#281"]
+---

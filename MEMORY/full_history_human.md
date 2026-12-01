@@ -2400,3 +2400,23 @@ write` with exit 2. The helpers now check that an existing target is
 writable before they start, and so does the preflight, so `sweep run --out`
 refuses before embedding anything and `sweep plot` leaves both charts as
 they were. New files and writable files behave as before. PR #278.
+
+## 2026-12-01 — `--out /dev/null` works, and a named pipe stays a pipe (#279)
+
+Every output the shootout writes goes through a helper that writes a
+temporary file beside the target and renames it over. That is right for an
+ordinary file and wrong for a device or a named pipe. `--out /dev/null`
+failed with "Operation not permitted", because the helper tried to create
+its temporary file inside `/dev`. Writing to a named pipe (FIFO) was worse:
+the helper reported success, but it had replaced the pipe with an ordinary
+file, and the program reading the pipe received nothing. The helpers now
+look at what the target is first. If it already exists and is neither an
+ordinary file nor a directory, they open it and write into it directly, the
+way a plain file write does. The `check_writable` preflight answers for such
+a target from its own write permission, without opening it, so a pipe with
+no reader does not stall the check. The multi-file chart writer writes a
+device only after every other file is staged, so a failure on another chart
+still leaves the device untouched. Ordinary files, read-only files,
+directories and missing targets behave as before. One thing found and not
+fixed here: `sweep aggregate --out <pipe>` hangs, because that command reads
+its destination for table markers before writing; filed as #281. PR #280.
