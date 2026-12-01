@@ -116,6 +116,11 @@ def atomic_write_text(path: str | Path, text: str, encoding: str = "utf-8") -> N
 
     A symlinked destination is written THROUGH, as `Path.write_text` does
     (#195): see `_resolve_symlinked_target`.
+
+    By kind of existing target: a regular file is replaced by the rename; a
+    read-only one is refused (#277); a directory is refused; anything else
+    (`/dev/null`, a FIFO, a socket) is written straight through with no temp
+    file and no rename (#279), see `_is_passthrough_target`.
     """
     _atomic_write(Path(path), text, "w", encoding)
 
@@ -128,8 +133,9 @@ def atomic_write_bytes(path: str | Path, data: bytes) -> None:
     left a truncated chart where the previous one had been -- measured 58336
     bytes -> 4096 with the file size capped at 4 KB. The chart is rendered into
     memory and handed here instead. One implementation with the text writer, so
-    the symlink write-through (#195), the mode copy (#165) and the temp-file
-    cleanup cannot drift between the two.
+    the symlink write-through (#195), the mode copy (#165), the temp-file
+    cleanup and the device/FIFO write-through (#279) cannot drift between the
+    two.
     """
     _atomic_write(Path(path), data, "wb", None)
 
@@ -154,26 +160,36 @@ def atomic_write_bytes_many(items: Sequence[tuple[str | Path, bytes]]) -> None:
     An `OSError` with no filename -- a disk-full on `write`/`fsync` names
     nothing -- is re-raised with the path the caller passed, so the error says
     which of the files could not be written.
+
+    A target that is a device or a FIFO has nothing to stage (#279, see
+    `_is_passthrough_target`). It is written straight through in the rename
+    phase, in the caller's order, so a staging failure on another file still
+    leaves it unwritten.
     """
-    staged: list[tuple[Path, Path, Path]] = []  # (as passed, target, temp)
+    # (as passed, target, temp); temp is None for a write-through target.
+    staged: list[tuple[Path, Path, Path | None, bytes]] = []
     try:
         for path, data in items:
             try:
                 target, tmp_path = _stage(Path(path), data, "wb", None)
             except OSError as e:
                 raise _naming(e, path) from e
-            staged.append((Path(path), target, tmp_path))
+            staged.append((Path(path), target, tmp_path, data))
         while staged:
-            path, target, tmp_path = staged[0]
+            path, target, tmp_path, data = staged[0]
             try:
-                os.replace(tmp_path, target)
+                if tmp_path is None:
+                    _write_through(target, data, "wb", None)
+                else:
+                    os.replace(tmp_path, target)
             except OSError as e:
                 raise _naming(e, path) from e
             staged.pop(0)
     finally:
-        for _path, _target, tmp_path in staged:
-            with contextlib.suppress(FileNotFoundError):
-                tmp_path.unlink()
+        for _path, _target, tmp_path, _data in staged:
+            if tmp_path is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    tmp_path.unlink()
 
 
 def _naming(e: OSError, path: str | Path) -> OSError:
@@ -185,6 +201,9 @@ def _naming(e: OSError, path: str | Path) -> OSError:
 
 def _atomic_write(path: Path, payload: str | bytes, mode: str, encoding: str | None) -> None:
     target, tmp_path = _stage(path, payload, mode, encoding)
+    if tmp_path is None:
+        _write_through(target, payload, mode, encoding)
+        return
     try:
         os.replace(tmp_path, target)
     except BaseException:
@@ -193,14 +212,21 @@ def _atomic_write(path: Path, payload: str | bytes, mode: str, encoding: str | N
         raise
 
 
-def _stage(path: Path, payload: str | bytes, mode: str, encoding: str | None) -> tuple[Path, Path]:
+def _stage(
+    path: Path, payload: str | bytes, mode: str, encoding: str | None
+) -> tuple[Path, Path | None]:
     """Write *payload* to a temp file beside *path*'s target; return `(target, temp)`.
 
     Everything `_atomic_write` does short of the rename, split out so
     `atomic_write_bytes_many` can stage several files before renaming any
     (#251). On failure the temp file is removed and nothing is returned.
+
+    For a device or a FIFO nothing is staged and `temp` is `None` (#279): the
+    caller writes it with `_write_through` where it would have renamed.
     """
     target = _resolve_symlinked_target(path)
+    if _is_passthrough_target(target):
+        return target, None
     # A read-only existing target is refused, as `Path.write_text` refuses it,
     # instead of being renamed over (#277). See `_refuse_unwritable_target`.
     _refuse_unwritable_target(target)
@@ -219,6 +245,43 @@ def _stage(path: Path, payload: str | bytes, mode: str, encoding: str | None) ->
             tmp_path.unlink()
         raise
     return target, tmp_path
+
+
+def _is_passthrough_target(target: Path) -> bool:
+    """True if *target* exists and is neither a regular file nor a directory (#279).
+
+    A character device (`/dev/null`), a FIFO, a socket. Temp-file-plus-rename
+    is wrong for all of them: `--out /dev/null` failed with `EPERM` on a temp
+    file in `/dev` the operator never named, and a FIFO was renamed over, so
+    it became a regular file and the process reading the pipe waited forever
+    (measured on bbdb943). `Path.write_text`, the call this helper replaced,
+    opens such a target and writes into it; atomicity has no meaning for a
+    device or a pipe. The symlink fix (#195) and the read-only fix (#277) each
+    restored `write_text` behaviour for one kind of existing target, and this
+    is the kind neither covered.
+
+    Called on the RESOLVED target, so a symlink to `/dev/null` counts. A
+    missing target is the create case and a link loop raises its `ELOOP`
+    later, as before, so both are `False` here. Regular files and directories
+    keep every existing refusal. The sibling repos' helpers apply the same
+    rule.
+    """
+    try:
+        st_mode = os.stat(target).st_mode
+    except OSError:
+        return False
+    return not stat.S_ISREG(st_mode) and not stat.S_ISDIR(st_mode)
+
+
+def _write_through(target: Path, payload: str | bytes, mode: str, encoding: str | None) -> None:
+    """Write *payload* into the existing device or FIFO *target* (#279).
+
+    The same `mode`/`encoding` (and default newline handling) the temp file is
+    opened with. No temp file, rename, fsync or chmod; whatever `OSError` the
+    open or the write raises propagates to the caller's write seam.
+    """
+    with open(target, mode, encoding=encoding) as out:
+        out.write(payload)
 
 
 def check_writable(path: str | Path) -> None:
@@ -244,8 +307,17 @@ def check_writable(path: str | Path) -> None:
 
     A read-only existing target (`chmod 444`) is refused with the `EACCES` the
     writer now raises for it (#277), see `_refuse_unwritable_target`.
+
+    A device or a FIFO (#279) is written straight through by the writer, with
+    no temp file, so the answer for it is the target's own write permission
+    and not the parent directory's: `/dev/null` passes although `/dev` is not
+    writable. Nothing is opened, so a FIFO with no reader does not block here.
     """
     target = _resolve_symlinked_target(Path(path))
+    if _is_passthrough_target(target):
+        if not os.access(target, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(target))
+        return
     if target.is_dir():
         raise IsADirectoryError(21, "Is a directory", str(target))
     try:
