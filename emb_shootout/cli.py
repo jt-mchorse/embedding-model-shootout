@@ -60,6 +60,29 @@ def _is_result_input(out_path: Path, files: list[Path], results_dir: Path) -> bo
     )
 
 
+def _existing_text(out_path: Path) -> str:
+    """What a destination already holds, for the marker checks; `""` if nothing to keep.
+
+    Only a regular file is read (#281). `sweep aggregate` read `--out` for the
+    table markers (#145, D-011; #193) with a bare `read_text`, and opening a
+    FIFO for reading blocks until a writer opens it -- the only writer being
+    this command, which had not got that far, so `--out <fifo>` never finished
+    in either format. A FIFO, a device or a socket has no prose to preserve,
+    and the writer writes straight through it (#279). `is_file` follows a
+    symlink, as the writer does, and opens nothing.
+
+    Missing, unreadable, or not UTF-8 is also `""`: the write that follows
+    reports a genuinely unwritable path (#75), and a read failure here must not
+    pre-empt that message with a different one.
+    """
+    if not out_path.is_file():
+        return ""
+    try:
+        return out_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def _refuse_result_input(flag: str, out_path: Path, results_dir: Path) -> int:
     sys.stderr.write(
         f"refusing to write {flag} {out_path}: it is (or would be read as) a result "
@@ -316,11 +339,7 @@ def _cmd_sweep_aggregate(args: argparse.Namespace) -> int:
         # JSON at exit 0, deleting the prose #145 (D-011) protects (#193). A
         # destination carrying the table marker is a markdown artifact whose
         # prose the generator does not own; JSON never goes there.
-        try:
-            marked = TABLE_BEGIN_MARKER in out_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            marked = False  # same as the markdown arm: nothing to preserve
-        if marked:
+        if TABLE_BEGIN_MARKER in _existing_text(out_path):
             sys.stderr.write(
                 f"refusing to write --format json over {out_path}: it is a markdown "
                 f"artifact carrying {TABLE_BEGIN_MARKER}; pass --out <path>.json\n"
@@ -334,13 +353,7 @@ def _cmd_sweep_aggregate(args: argparse.Namespace) -> int:
         # no-fabricated-benchmarks disclosure, and every test stayed green because
         # the snapshot lock checks CONTAINMENT. A file with no markers is written
         # as before, so a scratch `--out` is unaffected.
-        try:
-            existing = out_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            # Missing, unreadable, or not UTF-8: nothing to preserve. The write
-            # below reports a genuinely unwritable path (#75); a read failure here
-            # must not pre-empt that message with a different one.
-            existing = ""
+        existing = _existing_text(out_path)
         # More than one marker pair is a damaged region the splice cannot place
         # (#254): report it and leave the file alone rather than grow it.
         try:
