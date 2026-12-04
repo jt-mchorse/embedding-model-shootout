@@ -2420,3 +2420,35 @@ still leaves the device untouched. Ordinary files, read-only files,
 directories and missing targets behave as before. One thing found and not
 fixed here: `sweep aggregate --out <pipe>` hangs, because that command reads
 its destination for table markers before writing; filed as #281. PR #280.
+
+## 2026-12-04 — `sweep aggregate --out <pipe>` finishes (#281)
+
+`sweep aggregate` reads its output file before writing it, to find the
+markers around the generated table so the prose around them is kept. When
+the output was a named pipe, that read never returned: opening a pipe for
+reading waits until something opens it for writing, and the only writer was
+the command itself. On `main` the command was still running after 15
+seconds in both output formats and the reader had received nothing. The
+command now reads the destination only when it is an ordinary file (or a
+symlink to one); a pipe, device or socket has no prose to keep and is
+written straight through. After the change the same command exits 0 and the
+reader gets the table (365 bytes as markdown, 381 as JSON). Ordinary files
+are handled exactly as before. I also ran every other command that writes an
+output (`corpus build`, `corpus validate`, `sweep run`, `sweep plot`)
+against a pipe and against `/dev/null`; none of them reads its destination
+and none blocked. The 17 new tests cannot hang the suite: each pipe test
+runs under a subprocess or thread timeout, and with the fix removed the file
+fails 8 tests in about 90 seconds and ends by itself. PR #283.
+
+The first push of this change, on 2026-12-03, failed CI on Linux although it
+passed on macOS. Two of the new tests ran the whole command with
+`--out /dev/stdout`. On Linux `/dev/stdout` is a symlink into `/proc`, and
+the file writer resolves it to a path that does not exist and then fails
+trying to create a temp file beside it. That is a fault in the writer, which
+issue #282 covers, and not in the marker read this change is about. On
+2026-12-04 I changed those two tests to replace the writer with one that
+prints what it is given, so they check only that the command gets as far as
+writing, with the complete output. The fix itself did not change. The suite
+is 1594 passed / 49 skipped on Python 3.11 and 3.12, and removing the fix
+still fails 8 of the 17 tests. I could not run the changed tests against the
+unfixed code on Linux, so whether they catch the hang there is unmeasured.
