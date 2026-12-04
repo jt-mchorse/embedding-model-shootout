@@ -2848,3 +2848,25 @@ context_for_next_session:
   - "sweep_aggregate_out_FIFO_HANGS_ON_THE_MARKER_READ_IN_cli_py_FILED_AS_281_NOT_FIXED_HERE"
 followups: ["#281"]
 ---
+
+---
+session: 2026-12-04T08:26Z
+issue: 281
+branch: session/2026-12-02-0818-issue-281
+focus: SWEEP_AGGREGATE_OUT_FIFO_HUNG_ON_THE_MARKER_READ_NOW_THE_DESTINATION_IS_READ_ONLY_WHEN_IT_IS_A_REGULAR_FILE
+phase: shipped
+delta:
+  files_changed: 2
+  tests_added: 17
+  suite: "3.12 CI-shaped (.[dev]) 1594 passed / 49 skipped; 3.11 .[dev] 1594 / 49; ruff check + format clean (re-measured 2026-12-04 after the test change)"
+decisions_made: []
+measured: "main 36cd2c2 (macOS, 3.12): sweep aggregate --out <fifo> with a draining reader still running after 15 s for markdown and for json, reader 0 bytes. After: exit 0, reader got 365 bytes (markdown) and 381 (json). Destination walk on unfixed main, FIFO + /dev/null under a timeout: corpus build, corpus validate, sweep run, sweep plot png/svg/both all returned; none reads its destination. Revert probe (regular-file guard removed from _existing_text, pycache cleared): 8 red / 9 green in 90 s, no hang; green = 5 regular-file controls + 2 helper-return controls + 2 /dev/stdout arms already green on macOS. Baseline suite 1577 / 49. PR #283. First push (2026-12-03) was red in CI on ubuntu 3.11 and 3.12: the 2 /dev/stdout arms ran the whole command and the writer failed with ENOENT on a temp file beside /proc/<pid>/fd/pipe:[N], because /dev/stdout is a symlink into /proc on Linux and the writer resolves it (that writer bug is #282, not this issue). 2026-12-04: the arms now stub the writer in the subprocess and assert the command reaches the write with the full output; revert probe re-run on macOS, still 8 red / 9 green. Not measured: that the stubbed arm is red against unfixed code on Linux (no Linux host here)."
+context_for_next_session:
+  - "cli_existing_text_IS_THE_ONE_PLACE_sweep_aggregate_READS_ITS_DESTINATION_is_file_FIRST_SO_A_FIFO_DEVICE_OR_SOCKET_IS_NEVER_OPENED_FOR_READING"
+  - "FIFO_TESTS_USE_A_SUBPROCESS_TIMEOUT_OR_A_DAEMON_THREAD_JOIN_TIMEOUT_SO_A_REGRESSION_FAILS_IN_ABOUT_90_S_INSTEAD_OF_HANGING"
+  - "A_FULL_REVERT_OF_cli_py_IS_A_COLLECTION_ERROR_NOT_A_PROBE_THE_TEST_IMPORTS__existing_text_REMOVE_ONLY_THE_is_file_GUARD"
+  - "A_FIFO_PROBE_MUST_DRAIN_THE_READ_END_WHILE_THE_WRITER_RUNS_corpus_build_WRITES_5_MB_AND_A_PIPE_BUFFERS_64_KB"
+  - "sweep_plot_BOTH_FLAGS_ON_DEV_NULL_EXITS_2_SAME_FILE_REFUSAL_BY_DESIGN"
+  - "DEV_STDOUT_IS_A_PROC_SYMLINK_ON_LINUX_AND_A_DEV_FD_NODE_ON_MACOS_AN_END_TO_END_TEST_THROUGH_IT_PASSES_ON_MACOS_AND_FAILS_IN_CI_UNTIL_282_STUB_THE_WRITER_OR_USE_A_MKFIFO"
+followups: ["#282"]
+---
