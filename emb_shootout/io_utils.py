@@ -39,11 +39,18 @@ import contextlib
 import errno
 import json
 import os
+import re
 import secrets
 import stat
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+try:  # POSIX only; a descriptor alias is never recognised where it is missing.
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
 
 # Cap the target basename's contribution to the temp filename. The temp name is
 # `.<base>.<random>.tmp`; the affixes add ~13-20 bytes, so prepending a full
@@ -118,9 +125,14 @@ def atomic_write_text(path: str | Path, text: str, encoding: str = "utf-8") -> N
     (#195): see `_resolve_symlinked_target`.
 
     By kind of existing target: a regular file is replaced by the rename; a
-    read-only one is refused (#277); a directory is refused; anything else
-    (`/dev/null`, a FIFO, a socket) is written straight through with no temp
-    file and no rename (#279), see `_is_passthrough_target`.
+    read-only one is refused (#277); a directory is refused; a socket is
+    refused (#282); a device or a FIFO (`/dev/null`) is written straight
+    through with no temp file and no rename (#279), see
+    `_is_passthrough_target`.
+
+    A name for one of this process's open descriptors (`/dev/stdout`,
+    `/dev/fd/3`) is written through that descriptor whatever it is open on
+    (#282), see `_descriptor_fd`.
     """
     _atomic_write(Path(path), text, "w", encoding)
 
@@ -134,8 +146,8 @@ def atomic_write_bytes(path: str | Path, data: bytes) -> None:
     bytes -> 4096 with the file size capped at 4 KB. The chart is rendered into
     memory and handed here instead. One implementation with the text writer, so
     the symlink write-through (#195), the mode copy (#165), the temp-file
-    cleanup and the device/FIFO write-through (#279) cannot drift between the
-    two.
+    cleanup, the device/FIFO write-through (#279) and the descriptor-alias and
+    socket rules (#282) cannot drift between the two.
     """
     _atomic_write(Path(path), data, "wb", None)
 
@@ -224,7 +236,15 @@ def _stage(
     For a device or a FIFO nothing is staged and `temp` is `None` (#279): the
     caller writes it with `_write_through` where it would have renamed.
     """
+    # A name for an open descriptor is decided on the path AS GIVEN, before
+    # anything resolves or stats it (#282). Checked here, while staging, so
+    # `atomic_write_bytes_many` refuses a closed descriptor before any rename.
+    fd = _descriptor_fd(path)
+    if fd is not None:
+        _check_descriptor(path, fd)
+        return path, None
     target = _resolve_symlinked_target(path)
+    _refuse_socket(target)
     if _is_passthrough_target(target):
         return target, None
     # A read-only existing target is refused, as `Path.write_text` refuses it,
@@ -250,7 +270,8 @@ def _stage(
 def _is_passthrough_target(target: Path) -> bool:
     """True if *target* exists and is neither a regular file nor a directory (#279).
 
-    A character device (`/dev/null`), a FIFO, a socket. Temp-file-plus-rename
+    A character device (`/dev/null`) or a FIFO; a socket is refused by
+    `_refuse_socket` before this is asked (#282). Temp-file-plus-rename
     is wrong for all of them: `--out /dev/null` failed with `EPERM` on a temp
     file in `/dev` the operator never named, and a FIFO was renamed over, so
     it became a regular file and the process reading the pipe waited forever
@@ -279,9 +300,139 @@ def _write_through(target: Path, payload: str | bytes, mode: str, encoding: str 
     The same `mode`/`encoding` (and default newline handling) the temp file is
     opened with. No temp file, rename, fsync or chmod; whatever `OSError` the
     open or the write raises propagates to the caller's write seam.
+
+    A descriptor alias (#282) is written through a DUPLICATE of the descriptor
+    and never re-opened by name. Re-opening is where the platforms differ: on
+    Linux `open("/dev/stdout", "w")` is a fresh open of whatever file stdout
+    is on, with `O_TRUNC` and its own offset 0, so under `>> log` it would
+    empty the log; on macOS the same call behaves like `dup`. A duplicate
+    shares the shell's offset and append flag on both, so the bytes land
+    where a `print` would have put them. Python's own buffered stream for
+    that descriptor is flushed first, to keep what was printed before in
+    front of what is written now.
     """
-    with open(target, mode, encoding=encoding) as out:
-        out.write(payload)
+    fd = _descriptor_fd(target)
+    if fd is None:
+        with open(target, mode, encoding=encoding) as out:
+            out.write(payload)
+        return
+    _check_descriptor(target, fd)
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            if stream is not None and stream.fileno() == fd:
+                stream.flush()
+    try:
+        dup_fd = os.dup(fd)
+    except OSError as e:
+        raise _naming(e, target) from e
+    # `os.fdopen` owns *dup_fd* from here, as in `_stage`. Mode "w" on an
+    # existing descriptor opens nothing, so nothing is truncated.
+    try:
+        with os.fdopen(dup_fd, mode, encoding=encoding) as out:
+            out.write(payload)
+    except OSError as e:
+        raise _naming(e, target) from e
+
+
+# `/dev/stdout`-style names for an open descriptor (#282). `/dev/fd/N` on every
+# POSIX system; `/proc/self/fd/N` and `/proc/<pid>/fd/N` (also under
+# `task/<tid>`) on Linux, where `/dev/fd` and `/dev/std*` are symlinks to them.
+_DESCRIPTOR_ALIAS = re.compile(
+    r"/dev/(?:fd/(?P<dev>\d+)|(?P<std>stdin|stdout|stderr))"
+    r"|/proc/(?P<proc>self|thread-self|\d+)(?:/task/\d+)?/fd/(?P<procfd>\d+)"
+)
+_STD_FDS = {"stdin": 0, "stdout": 1, "stderr": 2}
+_MAX_LINK_HOPS = 40
+
+
+def _descriptor_fd(path: Path) -> int | None:
+    """The descriptor number if *path* names one of THIS process's descriptors (#282).
+
+    `--out /dev/stdout` worked when stdout was a pipe or a terminal and failed
+    when it was redirected to a file. `os.stat("/dev/stdout")` reports whatever
+    the descriptor is open on, so a redirected stdout looked like a regular
+    file and went down the temp-file-plus-rename path: on macOS the temp file
+    was attempted inside `/dev/fd` (`ENOENT`, measured on 36cd2c2); on Linux
+    `/dev/stdout` is a symlink through `/proc/self/fd/1` to the real file, so
+    the path resolves to that file, and renaming a new file over it leaves the
+    shell's descriptor on the old inode, while a pipe resolves to a
+    `pipe:[N]` name that does not exist.
+
+    So the question is asked of the NAME, before anything stats or resolves
+    it, and the answer cannot depend on what the descriptor is open on or on
+    how the platform spells the alias. The path as given is matched first;
+    then each symlink hop of its final component, so `out.json -> /dev/stdout`
+    and macOS's own `/dev/stdout -> fd/1` are both found. A hop is read with
+    `os.readlink`, one at a time: `realpath` would run straight through the
+    alias to what it points at.
+
+    `/proc/<pid>/fd/N` counts only for this process's pid. Another process's
+    descriptor cannot be duplicated, so such a path is left to the rules for
+    ordinary paths, as before.
+    """
+    current = os.path.abspath(path)
+    for _ in range(_MAX_LINK_HOPS):
+        match = _DESCRIPTOR_ALIAS.fullmatch(current)
+        if match is not None:
+            if match["std"] is not None:
+                return _STD_FDS[match["std"]]
+            if match["dev"] is not None:
+                return int(match["dev"])
+            if match["proc"] in ("self", "thread-self", str(os.getpid())):
+                return int(match["procfd"])
+            return None
+        try:
+            link = os.readlink(current)
+        except (OSError, ValueError):
+            return None  # not a symlink (or missing): an ordinary path
+        current = os.path.normpath(os.path.join(os.path.dirname(current), link))
+    return None
+
+
+def _check_descriptor(path: Path, fd: int) -> None:
+    """Raise `EBADF`, naming *path*, unless descriptor *fd* is open for writing (#282).
+
+    The writers and `check_writable` both call this, so the pre-flight refuses
+    exactly what the write refuses: a descriptor that is not open
+    (`/dev/fd/9`), or one open read-only (`/dev/stdin` under `< file`), whose
+    `write` would fail with the same `EBADF`. Nothing is opened or written, so
+    a pipe with a slow reader does not block here.
+    """
+    if fcntl is None:  # pragma: no cover - no alias is recognised without it
+        return
+    try:
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    except OSError as e:
+        raise OSError(
+            errno.EBADF, f"Bad file descriptor (descriptor {fd} is not open)", str(path)
+        ) from e
+    if flags & os.O_ACCMODE == os.O_RDONLY:
+        raise OSError(
+            errno.EBADF,
+            f"Bad file descriptor (descriptor {fd} is not open for writing)",
+            str(path),
+        )
+
+
+def _refuse_socket(target: Path) -> None:
+    """Raise `OSError` if *target* is a unix socket (#282).
+
+    A socket cannot be opened as a file: `open` fails with `EOPNOTSUPP` on
+    macOS and `ENXIO` on Linux. #280 left that failure to the writer's `open`,
+    and `check_writable`, which opens nothing, passed the same path -- so
+    `sweep run --out <socket>` embedded the whole sweep and then failed to
+    write it, the case the pre-flight exists for. In `atomic_write_bytes_many`
+    the open came in the rename phase, after an earlier chart had already been
+    replaced. Refusing here, in the pre-flight and in the writers' shared
+    staging step, gives one error on every platform before anything is
+    written. Called on the RESOLVED target, so a symlink to a socket counts.
+    """
+    try:
+        st_mode = os.stat(target).st_mode
+    except OSError:
+        return
+    if stat.S_ISSOCK(st_mode):
+        raise OSError(errno.EOPNOTSUPP, "Operation not supported on socket", str(target))
 
 
 def check_writable(path: str | Path) -> None:
@@ -312,8 +463,19 @@ def check_writable(path: str | Path) -> None:
     no temp file, so the answer for it is the target's own write permission
     and not the parent directory's: `/dev/null` passes although `/dev` is not
     writable. Nothing is opened, so a FIFO with no reader does not block here.
+
+    A unix socket is refused (#282): the writer cannot open one, and this
+    passed it. A name for one of this process's descriptors (`/dev/stdout`,
+    `/dev/fd/3`) passes when the descriptor is open for writing, which is what
+    the writer needs of it, see `_descriptor_fd`.
     """
-    target = _resolve_symlinked_target(Path(path))
+    path = Path(path)
+    fd = _descriptor_fd(path)
+    if fd is not None:
+        _check_descriptor(path, fd)
+        return
+    target = _resolve_symlinked_target(path)
+    _refuse_socket(target)
     if _is_passthrough_target(target):
         if not os.access(target, os.W_OK):
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(target))
