@@ -158,17 +158,39 @@ def test_aggregate_in_process_reaches_the_write_on_a_fifo(
     assert written[0][1].encode("utf-8") == expected
 
 
+_STDOUT_WRITER_STUB = """
+import sys
+import emb_shootout.cli as cli
+cli.atomic_write_text = lambda path, text: sys.stdout.buffer.write(text.encode("utf-8"))
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
 @pytest.mark.parametrize("fmt", FORMATS)
-def test_aggregate_to_dev_stdout_finishes(tmp_path: Path, fmt: str) -> None:
-    # `/dev/stdout` is this subprocess's stdout pipe. Green on macOS before
-    # the fix too (opening it for reading is refused there, which the old
-    # `except OSError` absorbed); kept because the destination is a pipe on
-    # every platform and the outcome must be the same.
+def test_aggregate_to_dev_stdout_reaches_the_write(tmp_path: Path, fmt: str) -> None:
+    # `/dev/stdout` is this subprocess's stdout pipe, and what the marker step
+    # does with it differs by platform. On Linux it is a symlink into `/proc`
+    # that re-opens the pipe, so the old `read_text` blocked on it exactly as
+    # on a FIFO. On macOS opening it for reading is refused, which the old
+    # `except OSError` absorbed, so this arm was green there before the fix.
+    #
+    # The writer is stubbed to print what it is handed. Writing `/dev/stdout`
+    # itself is the writer's business and is not the same on both platforms
+    # (#282); this pins only that the command gets as far as the write with
+    # the whole output.
     d = _write_results(tmp_path)
     expected = _expected(d, tmp_path, fmt)
-    proc = _aggregate(d, "/dev/stdout", fmt)
+    argv = ["sweep", "aggregate", "--results-dir", str(d), "--format", fmt, "--out", "/dev/stdout"]
+    proc = subprocess.run(
+        [sys.executable, "-c", _STDOUT_WRITER_STUB, *argv],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        timeout=CLI_TIMEOUT,
+        check=False,
+    )
     assert proc.returncode == 0, proc.stderr
-    assert expected in proc.stdout
+    # The command's own "wrote ..." line follows on the same stream.
+    assert proc.stdout.startswith(expected)
 
 
 # --- what is and is not read -------------------------------------------------
