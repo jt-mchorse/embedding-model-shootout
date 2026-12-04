@@ -2870,3 +2870,26 @@ context_for_next_session:
   - "DEV_STDOUT_IS_A_PROC_SYMLINK_ON_LINUX_AND_A_DEV_FD_NODE_ON_MACOS_AN_END_TO_END_TEST_THROUGH_IT_PASSES_ON_MACOS_AND_FAILS_IN_CI_UNTIL_282_STUB_THE_WRITER_OR_USE_A_MKFIFO"
 followups: ["#282"]
 ---
+
+---
+session: 2026-12-04T08:25Z
+issue: 282
+branch: session/2026-12-03-0820-issue-282
+focus: OUT_DEV_STDOUT_FAILED_WHEN_STDOUT_WAS_REDIRECTED_TO_A_FILE_AND_CHECK_WRITABLE_PASSED_A_SOCKET_NOW_A_DESCRIPTOR_ALIAS_IS_WRITTEN_THROUGH_A_DUP_AND_A_SOCKET_IS_REFUSED
+phase: shipped
+delta:
+  files_changed: 2
+  tests_added: 68
+  suite: "3.11 CI-shaped (.[dev]) 1643 passed / 51 skipped; 3.12 .[dev] 1643 / 51; before 1577 / 49; ruff check + format clean"
+decisions_made: []
+measured: "main 36cd2c2 (macOS non-root, 3.11): atomic_write_text('/dev/stdout') piped -> hello, exit 0; with > o.txt and with >> log.txt -> exit 1 FileNotFoundError on '/dev/fd/.1.<hex>.tmp', nothing written; check_writable(bound unix socket) returned and the writer raised OSError(102). After: all three writers land in the redirected, appended and piped destination, the appended file keeps its first line on the same inode; socket refused with EOPNOTSUPP by check_writable and all three writers. Revert probe (io_utils.py, pycache cleared): 54 red / 12 green / 2 skipped; green = 5 controls + 7 pipe cases that already worked on macOS. Linux not run locally (Docker down); CI is the Linux run. PR #284."
+context_for_next_session:
+  - "_descriptor_fd_READS_THE_ALIAS_OFF_THE_PATH_AS_GIVEN_AND_EACH_readlink_HOP_OF_THE_FINAL_COMPONENT_BEFORE_ANY_RESOLVE_OR_STAT"
+  - "A_DESCRIPTOR_ALIAS_IS_WRITTEN_THROUGH_os_dup_PLUS_os_fdopen_NEVER_REOPENED_BY_NAME_LINUX_REOPEN_WOULD_TRUNCATE_A_FILE_UNDER_APPEND_REDIRECT"
+  - "THIS_DIFFERS_FROM_rag_production_kit_445_WHICH_OPENS_THE_ALIAS_BY_NAME_AND_PINS_ONLY_PARITY_WITH_Path_write_text"
+  - "_check_descriptor_USES_fcntl_F_GETFL_CLOSED_OR_READ_ONLY_IS_EBADF_IN_check_writable_AND__stage_ALIKE"
+  - "_refuse_socket_RUNS_ON_THE_RESOLVED_TARGET_IN__stage_AND_check_writable_BEFORE__is_passthrough_target_ERRNO_IS_EOPNOTSUPP_ON_EVERY_PLATFORM"
+  - "A_PATH_REACHING_dev_fd_THROUGH_A_SYMLINKED_PARENT_DIRECTORY_IS_NOT_RECOGNISED_ONLY_THE_FINAL_COMPONENTS_LINKS_ARE_FOLLOWED"
+  - "cli_py_NOT_TOUCHED_281_IS_PR_283_IN_ANOTHER_WORKTREE"
+followups: []
+---
