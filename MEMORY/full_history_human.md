@@ -2452,3 +2452,33 @@ writing, with the complete output. The fix itself did not change. The suite
 is 1594 passed / 49 skipped on Python 3.11 and 3.12, and removing the fix
 still fails 8 of the 17 tests. I could not run the changed tests against the
 unfixed code on Linux, so whether they catch the hang there is unmeasured.
+
+## 2026-12-04 — `--out /dev/stdout` under a redirect, and a socket the pre-flight approved (#282)
+
+Two follow-ups to the device and pipe change in #280, both in
+`emb_shootout/io_utils.py`. First, writing to `/dev/stdout` worked when the
+command's output was piped and failed when it was redirected to a file. The
+helper asks what kind of thing the destination is, and for `/dev/stdout` the
+operating system answers with whatever stdout is currently connected to. Under
+a redirect that is an ordinary file, so the helper tried to create its
+temporary file inside `/dev/fd`, which fails (measured on macOS: exit 1 and an
+empty output file). The helpers now recognise a name for one of the process's
+own open descriptors (`/dev/stdout`, `/dev/stderr`, `/dev/fd/N`, the `/proc`
+spellings on Linux, or a symlink to one) from the path as written, before
+looking at what it points to, and write through a duplicate of that
+descriptor. Nothing is reopened by name, so with `>> log` the lines already in
+the log stay and the new bytes follow them. A descriptor that is closed or
+read-only is refused by the pre-flight and the writers with the same error.
+
+Second, `check_writable` passed a unix socket, and the writer then failed to
+open it, after the expensive work had run. The pre-flight and all three
+writers now refuse a socket with one error, and `sweep run --out <socket>`
+stops before any embedding call.
+
+The work was started by a session that was interrupted on 2026-12-03 and
+finished here. Suite: 1577 passed / 49 skipped before, 1643 / 51 after, on
+Python 3.11 and 3.12. With the source change reverted, 54 of the new tests
+fail and 12 pass (5 controls and 7 pipe cases that already worked on macOS).
+Linux was not run locally because Docker was not running; CI is the Linux
+run. This repo's approach differs from the sibling fix in rag-production-kit
+#445, which opens the alias by name. PR #284.
