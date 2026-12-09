@@ -2482,3 +2482,26 @@ fail and 12 pass (5 controls and 7 pipe cases that already worked on macOS).
 Linux was not run locally because Docker was not running; CI is the Linux
 run. This repo's approach differs from the sibling fix in rag-production-kit
 #445, which opens the alias by name. PR #284.
+
+## 2026-12-09 — An output path that is a symlink loop exits 2 (#285)
+
+On Python 3.11 and 3.12, the versions CI runs, `Path.resolve()` raises
+`RuntimeError` on a symlink loop; 3.13 and later return the path. The
+same-file checks in `cli.py` and `plot.py` call `resolve()` before any read or
+write, so `--out <link loop>` on `corpus validate`, `sweep run`,
+`sweep aggregate` and `sweep plot`, and a link-loop `*.json` in
+`--results-dir`, ended in a traceback at exit 1 instead of the documented
+exit 2. In `sweep plot` the CLI would also have read that `RuntimeError` as
+"matplotlib is missing".
+
+Those checks now go through `io_utils.resolve_or_absolute`, which returns the
+absolute, unresolved path when the path cannot be resolved. A loop is compared
+by name, and the read or write that follows reports "Too many levels of
+symbolic links" through the existing exit-2 message.
+
+The code commit was written on 2026-12-08 by a session that was interrupted;
+this session verified it and shipped it. Suite: 1660 passed / 51 skipped
+before, 1680 / 51 after, on Python 3.11 and 3.12. With the call sites reverted
+and the helper reduced to a plain `resolve()`, 16 of the 20 new tests fail and
+the 4 that pass are the named controls. The plan comment said #285 and #286
+would share one PR; they were split. PR #287.
