@@ -337,12 +337,46 @@ def _write_through(target: Path, payload: str | bytes, mode: str, encoding: str 
 # `/dev/stdout`-style names for an open descriptor (#282). `/dev/fd/N` on every
 # POSIX system; `/proc/self/fd/N` and `/proc/<pid>/fd/N` (also under
 # `task/<tid>`) on Linux, where `/dev/fd` and `/dev/std*` are symlinks to them.
+#
+# ASCII digits only (#286): `\d` on a `str` also matches every other Unicode
+# decimal digit, and `int()` converts them, so `/dev/fd/<ARABIC-INDIC ONE>`, a
+# name no platform has, was written to descriptor 1.
 _DESCRIPTOR_ALIAS = re.compile(
-    r"/dev/(?:fd/(?P<dev>\d+)|(?P<std>stdin|stdout|stderr))"
-    r"|/proc/(?P<proc>self|thread-self|\d+)(?:/task/\d+)?/fd/(?P<procfd>\d+)"
+    r"/dev/(?:fd/(?P<dev>[0-9]+)|(?P<std>stdin|stdout|stderr))"
+    r"|/proc/(?P<proc>self|thread-self|[0-9]+)(?:/task/[0-9]+)?/fd/(?P<procfd>[0-9]+)"
 )
 _STD_FDS = {"stdin": 0, "stdout": 1, "stderr": 2}
 _MAX_LINK_HOPS = 40
+# A descriptor is a C `int`. A number past this is no descriptor, and
+# `fcntl.fcntl` raises `OverflowError` for it instead of `EBADF` (#286).
+_MAX_FD = 2**31 - 1
+
+
+def _alias_number(name: str, digits: str) -> int | None:
+    """The descriptor *digits* names in the alias path *name*, or `None` if it names none (#286).
+
+    Three things a bare `int(digits)` got wrong, measured on 16806f5:
+
+    - A number outside C-int range (`/dev/fd/99999999999999999999`) reached
+      `fcntl` and raised `OverflowError`, and one of more than 4300 digits
+      raised `ValueError` from `int()` itself; both were tracebacks at exit 1.
+      Either comes back as `_MAX_FD + 1`, which `_check_descriptor` refuses
+      with the `EBADF` it gives a closed descriptor. The digits are never
+      converted unless they are few enough to be in range.
+    - `/proc/self/fd/1` was written to stdout on macOS, which has no `/proc`.
+      An alias counts only where the directory it would live in exists.
+    - A leading zero (`/dev/fd/01`) is a name macOS has and Linux does not, so
+      that spelling is asked of the filesystem: it counts only if it exists.
+      `/dev/fd/09` with descriptor 9 closed is then an ordinary missing path.
+    """
+    if not os.path.isdir(os.path.dirname(name)):
+        return None
+    significant = digits.lstrip("0") or "0"
+    if significant != digits and not os.path.lexists(name):
+        return None
+    if len(significant) > len(str(_MAX_FD)):
+        return _MAX_FD + 1
+    return min(int(significant), _MAX_FD + 1)
 
 
 def _descriptor_fd(path: Path) -> int | None:
@@ -360,7 +394,8 @@ def _descriptor_fd(path: Path) -> int | None:
 
     So the question is asked of the NAME, before anything stats or resolves
     it, and the answer cannot depend on what the descriptor is open on or on
-    how the platform spells the alias. The path as given is matched first;
+    how the platform spells the alias. A spelling the platform does not have
+    at all is not an alias (#286), see `_alias_number`. The path as given is matched first;
     then each symlink hop of its final component, so `out.json -> /dev/stdout`
     and macOS's own `/dev/stdout -> fd/1` are both found. A hop is read with
     `os.readlink`, one at a time: `realpath` would run straight through the
@@ -377,9 +412,9 @@ def _descriptor_fd(path: Path) -> int | None:
             if match["std"] is not None:
                 return _STD_FDS[match["std"]]
             if match["dev"] is not None:
-                return int(match["dev"])
+                return _alias_number(current, match["dev"])
             if match["proc"] in ("self", "thread-self", str(os.getpid())):
-                return int(match["procfd"])
+                return _alias_number(current, match["procfd"])
             return None
         try:
             link = os.readlink(current)
@@ -397,7 +432,17 @@ def _check_descriptor(path: Path, fd: int) -> None:
     (`/dev/fd/9`), or one open read-only (`/dev/stdin` under `< file`), whose
     `write` would fail with the same `EBADF`. Nothing is opened or written, so
     a pipe with a slow reader does not block here.
+
+    A number no descriptor can have (#286, past `_MAX_FD`) gets the same
+    error without being handed to `fcntl`, and without being printed: it can
+    be thousands of digits long, and the path in the error already shows it.
     """
+    if fd > _MAX_FD:
+        raise OSError(
+            errno.EBADF,
+            "Bad file descriptor (the descriptor number is out of range)",
+            str(path),
+        )
     if fcntl is None:  # pragma: no cover - no alias is recognised without it
         return
     try:

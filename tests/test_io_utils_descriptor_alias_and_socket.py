@@ -370,10 +370,6 @@ def test_many_refuses_a_closed_descriptor_before_replacing_the_other_file(tmp_pa
         ("/dev/stderr", 2),
         ("/dev/fd/7", 7),
         ("/dev/fd/../fd/7", 7),
-        ("/proc/self/fd/7", 7),
-        ("/proc/thread-self/fd/7", 7),
-        (f"/proc/{os.getpid()}/fd/7", 7),
-        (f"/proc/{os.getpid()}/task/{os.getpid()}/fd/7", 7),
         ("/dev/null", None),
         ("/dev/fd", None),
         ("/dev/fd/x", None),
@@ -383,8 +379,25 @@ def test_many_refuses_a_closed_descriptor_before_replacing_the_other_file(tmp_pa
     ],
 )
 def test_the_alias_is_read_off_the_name_alone(path: str, expected: int | None) -> None:
-    # Decided on the path as given, so the answer is the same on a platform
-    # where the path does not exist (`/proc` on macOS) as where it does.
+    # Decided on the path as given: nothing here is opened or resolved, and
+    # descriptor 7 need not be open.
+    assert io_utils._descriptor_fd(Path(path)) == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/proc/self/fd/7",
+        "/proc/thread-self/fd/7",
+        f"/proc/{os.getpid()}/fd/7",
+        f"/proc/{os.getpid()}/task/{os.getpid()}/fd/7",
+    ],
+)
+def test_a_proc_alias_counts_only_where_proc_has_that_directory(path: str) -> None:
+    # 7 on Linux. On macOS, which has no `/proc`, the path is not an alias
+    # (#286): it used to be written to the descriptor although no such file
+    # exists there.
+    expected = 7 if os.path.isdir(os.path.dirname(path)) else None
     assert io_utils._descriptor_fd(Path(path)) == expected
 
 
