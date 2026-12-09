@@ -2505,3 +2505,28 @@ before, 1680 / 51 after, on Python 3.11 and 3.12. With the call sites reverted
 and the helper reduced to a plain `resolve()`, 16 of the 20 new tests fail and
 the 4 that pass are the named controls. The plan comment said #285 and #286
 would share one PR; they were split. PR #287.
+
+## 2026-12-09 — `--out /dev/fd/<huge number>` exits 2, and only real alias names reach a descriptor (#286)
+
+The descriptor-alias check added for #282 read the number in `/dev/fd/<N>`
+with `\d+` and a bare `int()`. A number too large for a C `int` went to
+`fcntl` and came back as an `OverflowError` traceback at exit 1. `\d` and
+`int()` also accept non-ASCII digits, so `--out '/dev/fd/١'`, a name that does
+not exist, was written to stdout at exit 0, as was `/proc/self/fd/1` on macOS,
+which has no `/proc`.
+
+Now the pattern takes ASCII digits only. A number out of range is refused with
+the same "Bad file descriptor" error a closed descriptor gets, at exit 2,
+without the digits being converted. An alias counts only where its directory
+exists. A leading-zero spelling (`/dev/fd/01`) counts only where the platform
+has that name: macOS does, Linux does not. That last point differs from the
+plan comment, which said a leading zero would never count. `sweep aggregate`
+also no longer crashes when its `--out` name is too long to stat.
+
+The work was left uncommitted by a session interrupted on 2026-12-08. This
+session moved it to its own branch off `main`, made the test file stand on its
+own, and shipped it. Suite: 1660 passed / 51 skipped before, 1704 / 51 after,
+on Python 3.11 and 3.12. With the source reverted, 43 tests fail (39 of the 44
+new ones and 4 existing `/proc` rows); the 5 new tests that pass are 4 named
+controls and the leading-zero test, which is the same on macOS before and
+after. Linux was not run locally; CI is the Linux run. PR #288.
