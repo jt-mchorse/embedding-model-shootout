@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from .corpus import DEFAULT_MODULES, build_corpus, unimportable_modules, write_jsonl
-from .io_utils import atomic_write_text, check_writable, loads_json
+from .io_utils import atomic_write_text, check_writable, loads_json, resolve_or_absolute
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -30,8 +30,12 @@ def _same_file(a: Path, b: Path) -> bool:
     Resolved (`./x`, `sub/../x`, a symlink), and for paths that both exist by
     identity, which also catches a hard link and a case variant on a
     case-insensitive filesystem.
+
+    A path that cannot be resolved (a symlink loop, #285) is compared by name,
+    see `resolve_or_absolute`: the comparison must not raise ahead of the
+    read or write that reports the loop.
     """
-    if a.resolve() == b.resolve():
+    if resolve_or_absolute(a) == resolve_or_absolute(b):
         return True
     try:
         return os.path.samefile(a, b)
@@ -54,7 +58,7 @@ def _is_result_input(out_path: Path, files: list[Path], results_dir: Path) -> bo
     `res/`. The output itself need not exist, but its parent does whenever the
     write would land in the results dir, so identity catches the case variant.
     """
-    resolved_out = out_path.resolve()
+    resolved_out = resolve_or_absolute(out_path)
     return any(_same_file(out_path, p) for p in files) or (
         _same_file(resolved_out.parent, results_dir) and resolved_out.match("*.json")
     )

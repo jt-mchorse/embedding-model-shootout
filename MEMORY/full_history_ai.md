@@ -2893,3 +2893,22 @@ context_for_next_session:
   - "cli_py_NOT_TOUCHED_281_IS_PR_283_IN_ANOTHER_WORKTREE"
 followups: []
 ---
+
+---
+session: 2026-12-09T08:26Z
+issue: 285
+branch: session/2026-12-08-0822-issue-285
+focus: OUT_OR_RESULT_FILE_ON_A_SYMLINK_LOOP_WAS_A_RUNTIMEERROR_TRACEBACK_ON_PYTHON_3_11_AND_3_12_NOW_THE_SAME_FILE_COMPARISONS_ARE_LOOP_SAFE_AND_THE_SEAM_REPORTS_ELOOP_AT_EXIT_2
+phase: shipped
+delta:
+  files_changed: 4
+  tests_added: 20
+  suite: "3.12 CI-shaped (.[dev]) 1680 passed / 51 skipped; 3.11 .[dev] 1680 / 51; before 1660 / 51; ruff check + format clean"
+decisions_made: []
+measured: "main 16806f5 source under macOS 3.12.12: the CLI arms fail with RuntimeError 'Symlink loop from ...' raised by a.resolve() in cli._same_file. After: corpus validate c.jsonl --out <loop> prints 'failed to write <loop>: [Errno 62] Too many levels of symbolic links', exit 2. Revert probe (cli.py + plot.py from origin/main, resolve_or_absolute reduced to path.resolve(), pycache cleared): 16 red / 4 green; green = the 4 test_control_* tests. A full revert of io_utils.py is a collection error (the test imports resolve_or_absolute), not a probe. Code commit was written 2026-12-08 by a session that was interrupted; verified, pushed and opened as PR #287 on 2026-12-09. The plan comment said one PR with 286; they were split, 286 has its own PR."
+context_for_next_session:
+  - "io_utils_resolve_or_absolute_IS_THE_ONE_LOOP_SAFE_RESOLVE_FOR_SAME_FILE_COMPARISONS_USED_BY_cli__same_file_cli__is_result_input_plot__fold_to_one_file_AND_plot_render_pareto"
+  - "Path_resolve_RAISES_RuntimeError_ON_A_SYMLINK_LOOP_ONLY_BEFORE_PYTHON_3_13_THE_BUG_AND_THE_REVERT_PROBE_ARE_INVISIBLE_ON_3_13_PLUS"
+  - "cli_READS_A_RuntimeError_FROM_render_pareto_AS_MATPLOTLIB_MISSING_EXIT_3_SO_NO_PATH_HELPER_IN_plot_py_MAY_RAISE_ONE"
+followups: ["#286"]
+---

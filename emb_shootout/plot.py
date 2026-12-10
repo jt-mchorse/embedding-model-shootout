@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from .io_utils import atomic_write_bytes_many, check_writable
+from .io_utils import atomic_write_bytes_many, check_writable, resolve_or_absolute
 from .pareto import _recall_at_5, pareto_frontier
 from .sweep import SweepResult
 
@@ -251,7 +251,7 @@ def _fold_to_one_file(a: Path, b: Path) -> bool:
     it), *a* is created exclusively, *b* is looked up, and *a* is removed again.
     Called after the preflight, so both parents exist and *a* is creatable.
     """
-    a, b = a.resolve(), b.resolve()
+    a, b = resolve_or_absolute(a), resolve_or_absolute(b)
     if a.exists() or b.exists():
         return False  # an existing file has an identity; #228's `samefile` decides
     try:
@@ -315,7 +315,9 @@ def render_pareto(
     # yet is caught after the preflight below (#255).
     if len(outputs) == 2:
         png_path, svg_path = outputs[0][0], outputs[1][0]
-        same = png_path.resolve() == svg_path.resolve() or (
+        # Loop-safe (#285): the CLI reads a `RuntimeError` from this function
+        # as "matplotlib missing" and exits 3.
+        same = resolve_or_absolute(png_path) == resolve_or_absolute(svg_path) or (
             png_path.exists() and svg_path.exists() and os.path.samefile(png_path, svg_path)
         )
         if same:

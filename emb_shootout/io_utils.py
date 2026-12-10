@@ -605,6 +605,23 @@ def _resolve_symlinked_target(target: Path) -> Path:
     return Path(os.path.realpath(target))
 
 
+def resolve_or_absolute(path: Path) -> Path:
+    """`path.resolve()`, or the absolute path unresolved when it cannot be resolved (#285).
+
+    For the same-file comparisons the CLI and the plot make before a write.
+    Non-strict `Path.resolve()` raises `RuntimeError` on a symlink loop before
+    Python 3.13 (3.13+ returns the path), and those comparisons run ahead of
+    every write seam, so `--out <link loop>` ended in a traceback at exit 1 on
+    the interpreters CI runs. A path that cannot be resolved is no file, so it
+    is compared by its name; the read or write that follows raises the
+    `OSError` (ELOOP) the seams already report at exit 2.
+    """
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return Path(os.path.abspath(path))
+
+
 def _copy_existing_mode(target: Path, tmp_path: Path) -> None:
     """Give *tmp_path* the permission bits of *target*, if *target* exists."""
     try:
