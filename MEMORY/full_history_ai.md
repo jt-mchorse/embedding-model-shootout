@@ -2912,3 +2912,25 @@ context_for_next_session:
   - "cli_READS_A_RuntimeError_FROM_render_pareto_AS_MATPLOTLIB_MISSING_EXIT_3_SO_NO_PATH_HELPER_IN_plot_py_MAY_RAISE_ONE"
 followups: ["#286"]
 ---
+
+---
+session: 2026-12-09T08:31Z
+issue: 286
+branch: session/2026-12-09-0826-issue-286
+focus: OUT_DEV_FD_HUGE_N_WAS_AN_OVERFLOWERROR_TRACEBACK_AND_NON_ASCII_DIGIT_OR_ABSENT_ALIAS_NAMES_WERE_WRITTEN_TO_A_DESCRIPTOR_NOW_OUT_OF_RANGE_IS_EBADF_EXIT_2_AND_ONLY_A_NAME_THE_PLATFORM_HAS_IS_AN_ALIAS
+phase: shipped
+delta:
+  files_changed: 4
+  tests_added: 44
+  suite: "3.12 CI-shaped (.[dev]) 1704 passed / 51 skipped; 3.11 .[dev] 1704 / 51; before 1660 / 51; ruff check + format clean"
+decisions_made: []
+measured: "main 16806f5 (macOS, 3.12.12), corpus validate c.jsonl --out X: /dev/fd/99999999999999999999 -> OverflowError traceback exit 1; /dev/fd/<U+0661>, /proc/self/fd/1 and /dev/fd/01 -> report on stdout exit 0. After: out of range -> 'failed to write ... [Errno 9] Bad file descriptor (the descriptor number is out of range)' exit 2; U+0661 -> ENOENT exit 2; /proc/self/fd/1 -> EROFS on '/proc' exit 2; /dev/fd/01 still stdout exit 0 because macOS has that name. Revert probe (emb_shootout/ from origin/main, pycache cleared): 43 red = 39 of 44 new + the 4 moved /proc rows; 5 green = 4 test_control_* + the leading-zero test, which expects 1 from both versions on macOS. Linux not run locally (Docker not running); CI is the Linux run. Uncommitted work of a session interrupted on 2026-12-08, moved to its own branch off origin/main; the test file was made self-contained (it imported helpers from the 285 test file) and one control no longer reads io_utils._MAX_FD. PR #288, independent of PR #287."
+context_for_next_session:
+  - "_DESCRIPTOR_ALIAS_MATCHES_0_9_ONLY_BACKSLASH_d_ON_A_str_AND_int_BOTH_ACCEPT_EVERY_UNICODE_DECIMAL_DIGIT"
+  - "_alias_number_NEVER_CONVERTS_MORE_DIGITS_THAN_A_C_INT_HAS_AND_RETURNS__MAX_FD_PLUS_1_WHICH__check_descriptor_REFUSES_WITH_EBADF_BEFORE_fcntl"
+  - "AN_ALIAS_COUNTS_ONLY_WHERE_os_path_isdir_OF_ITS_PARENT_IS_TRUE_SO_proc_PATHS_ARE_ORDINARY_PATHS_ON_MACOS"
+  - "A_LEADING_ZERO_SPELLING_IS_AN_ALIAS_ONLY_IF_os_path_lexists_MACOS_HAS_dev_fd_01_LINUX_DOES_NOT_THIS_DEVIATES_FROM_THE_PLAN_COMMENT_WHICH_SAID_NEVER"
+  - "cli__existing_text_CALLS_is_file_INSIDE_ITS_try_Path_is_file_RAISES_ENAMETOOLONG_ON_3_11_AND_3_12"
+  - "PR_287_AND_PR_288_BOTH_APPEND_TO_MEMORY_full_history_THE_SECOND_TO_MERGE_NEEDS_A_REBASE_OF_THOSE_FILES"
+followups: []
+---

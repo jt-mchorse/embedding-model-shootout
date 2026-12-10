@@ -79,9 +79,11 @@ def _existing_text(out_path: Path) -> str:
     reports a genuinely unwritable path (#75), and a read failure here must not
     pre-empt that message with a different one.
     """
-    if not out_path.is_file():
-        return ""
     try:
+        # Inside the `try` (#286): `is_file` raises for a name too long to
+        # stat (`/dev/fd/<4301 digits>`), which is the writer's error to report.
+        if not out_path.is_file():
+            return ""
         return out_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
