@@ -2558,3 +2558,27 @@ that number depends on the interpreter. Suite: 1724 passed / 51 skipped before
 19 of the 30 new tests fail on 3.11, 10 pass and 1 is skipped; the 10 that
 pass are the named controls. Linux was not run locally; CI is the Linux run.
 PR #291.
+
+## 2026-12-18 — A `--results-dir` that cannot be stat'ed exits 2 (#290)
+
+`sweep aggregate` and `sweep plot` checked `--results-dir` with a bare
+`is_dir()`. Before Python 3.13 that call re-raises most errors instead of
+returning False, so a `--results-dir` with a 300-character component ended in
+an `OSError: File name too long` traceback at exit 1 on Python 3.11 and 3.12,
+the interpreters CI runs. A directory under a parent the user may not search
+did the same with `PermissionError`. A missing directory was already the
+usage error at exit 2, and Python 3.14 already exits 2 for all of these.
+
+Both commands now ask through one helper, `cli._is_dir`, which keeps the stat
+inside a `try` and treats an `OSError` as "not a directory". This is how #286
+handled the `is_file()` call for `--out`. Every other path argument of the CLI
+was run with a 300-character name on 3.11, 3.12 and 3.14 and already exits 2,
+so nothing else changed.
+
+Suite: 1724 passed / 51 skipped before (measured on Python 3.11), 1748 / 51
+after on Python 3.11 and 3.12. With `cli.py` reverted, 14 of the 24 new tests
+fail on 3.11 and 3.12 and the 10 that pass are the named controls. On 3.14
+only the 6 tests that make `is_dir` raise fail, because the real over-long
+and unsearchable paths no longer raise there. The tests do not ask which
+interpreter is running. Linux was not run locally; CI is the Linux run.
+PR #292.

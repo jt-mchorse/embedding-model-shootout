@@ -2955,3 +2955,24 @@ context_for_next_session:
   - "THE_NEW_TESTS_REPLACE_plot__import_matplotlib_WITH_A_STAND_IN_IN_THE_CHILD_ONE_TEST_USES_REAL_MATPLOTLIB_AND_SKIPS_IN_CI"
 followups: []
 ---
+
+---
+session: 2026-12-18T08:31Z
+issue: 290
+branch: session/2026-12-16-0833-issue-290
+focus: AN_OVER_LONG_OR_UNSEARCHABLE_RESULTS_DIR_WAS_AN_OSERROR_TRACEBACK_AT_EXIT_1_ON_PYTHON_3_11_AND_3_12_NOW_BOTH_SITES_USE_cli__is_dir_AND_PRINT_NOT_A_DIRECTORY_AT_EXIT_2
+phase: shipped
+delta:
+  files_changed: 2
+  tests_added: 24
+  suite: "3.11 CI-shaped (.[dev]) 1748 passed / 51 skipped; 3.12 .[dev] 1748 / 51; before (3.11) 1724 / 51; ruff check + format clean"
+decisions_made: []
+measured: "main 34bcb3a (macOS, 3.11.14 and 3.12.12): sweep aggregate and sweep plot with --results-dir of 300 'a' -> OSError [Errno 63] File name too long traceback, exit 1; --results-dir r1/nope -> 'r1/nope is not a directory' exit 2; on 3.14.7 the over-long name already exits 2. After: '<name> is not a directory' exit 2 on 3.11 and 3.12. Every other CLI path argument with a 300-character name already exits 2 on 3.11, 3.12 and 3.14. Revert probe (cli.py from origin/main, pycache cleared, new file only): 3.11 and 3.12 14 red / 10 green, green = the 10 test_control_* cases; 3.14 6 red / 18 green, the 8 real-path tests pass there because is_dir already returns False. Linux not run locally; CI is the Linux run. PR #292."
+context_for_next_session:
+  - "cli__is_dir_WRAPS_Path_is_dir_IN_A_try_AND_COUNTS_ANY_OSError_AS_NOT_A_DIRECTORY_USED_BY_sweep_aggregate_AND_sweep_plot"
+  - "Path_is_dir_RE_RAISES_ENAMETOOLONG_AND_EACCES_ONLY_BEFORE_PYTHON_3_13_SO_THE_REAL_PATH_TESTS_ARE_GREEN_AGAINST_UNFIXED_CODE_ON_3_13_PLUS"
+  - "THE_IN_PROCESS_TESTS_PATCH_Path_is_dir_TO_RAISE_FOR_ONE_PATH_ONLY_AND_ARE_RED_AGAINST_UNFIXED_CODE_ON_EVERY_INTERPRETER"
+  - "corpus_validate_OF_AN_OVER_LONG_PATH_SAYS_failed_to_read_ON_3_11_AND_3_12_AND_corpus_not_found_ON_3_14_BOTH_EXIT_2_NOT_CHANGED"
+  - "PR_291_FOR_289_AND_PR_292_BOTH_APPEND_TO_MEMORY_full_history_AND_BOTH_EDIT_cli_py_THE_SECOND_TO_MERGE_NEEDS_A_REBASE"
+followups: []
+---
