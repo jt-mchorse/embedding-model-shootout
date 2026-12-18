@@ -71,6 +71,24 @@ def _is_result_input(out_path: Path, files: list[Path], results_dir: Path) -> bo
     )
 
 
+def _is_dir(path: Path) -> bool:
+    """`path.is_dir()`, with a path the platform cannot stat counted as not a directory (#290).
+
+    Before Python 3.13 `Path.is_dir` returns False only for a short list of
+    errnos (missing, not a directory, a symlink loop) and re-raises the rest.
+    A `--results-dir` component too long to stat (`ENAMETOOLONG`), or one
+    under a directory the user may not search (`EACCES`), was therefore a
+    traceback at exit 1 from `sweep aggregate` and `sweep plot`, where a
+    missing directory was the usage error at exit 2. The stat goes inside a
+    `try`, as #286 did for `_existing_text`: whatever the reason, a path that
+    cannot be shown to be a directory is not one this command can read.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def _existing_text(out_path: Path) -> str:
     """What a destination already holds, for the marker checks; `""` if nothing to keep.
 
@@ -315,7 +333,7 @@ def _cmd_sweep_aggregate(args: argparse.Namespace) -> int:
     )
 
     results_dir = Path(args.results_dir)
-    if not results_dir.is_dir():
+    if not _is_dir(results_dir):
         sys.stderr.write(f"{results_dir} is not a directory\n")
         return 2
     files = sorted(results_dir.glob("*.json"))
@@ -405,7 +423,7 @@ def _cmd_sweep_plot(args: argparse.Namespace) -> int:
     from .sweep import SweepResult
 
     results_dir = Path(args.results_dir)
-    if not results_dir.is_dir():
+    if not _is_dir(results_dir):
         sys.stderr.write(f"{results_dir} is not a directory\n")
         return 2
     files = sorted(results_dir.glob("*.json"))
