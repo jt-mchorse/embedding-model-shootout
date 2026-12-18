@@ -2934,3 +2934,24 @@ context_for_next_session:
   - "PR_287_AND_PR_288_BOTH_APPEND_TO_MEMORY_full_history_THE_SECOND_TO_MERGE_NEEDS_A_REBASE_OF_THOSE_FILES"
 followups: []
 ---
+
+---
+session: 2026-12-18T08:25Z
+issue: 289
+branch: session/2026-12-16-0828-issue-289
+focus: WITH_OUT_DEV_STDOUT_FOUR_COMMANDS_PRINTED_THEIR_STATUS_LINE_AFTER_THE_ARTIFACT_ON_STDOUT_NOW_THE_STATUS_LINE_GOES_TO_STDERR_WHEN_THE_DESTINATION_NAMES_THE_STDOUT_STREAM
+phase: shipped
+delta:
+  files_changed: 3
+  tests_added: 30
+  suite: "3.11 CI-shaped (.[dev]) 1753 passed / 52 skipped; 3.12 .[dev] 1753 / 52; before (3.11) 1724 / 51; ruff check + format clean"
+decisions_made: []
+measured: "main 34bcb3a (macOS, 3.11.14 and 3.12.12, same on both), --out /dev/stdout redirected to a file: corpus build then corpus validate -> 'fail: cj.jsonl rows=21 valid=20 findings=2' exit 1; sweep aggregate --format json and sweep run -> JSONDecodeError Extra data; markdown aggregate ends with the 'aggregated 1 results' line. After: validate 'ok: rows=20 valid=20 findings=0' exit 0, both JSON outputs parse, each status line is on stderr. Revert probe (cli.py + io_utils.py from origin/main, pycache cleared, new file only): 3.11 19 red / 10 green / 1 skipped, green = the 10 test_control_* tests; 3.14 with matplotlib 20 red / 10 green. Linux not run locally; CI is the Linux run. Code commit drafted 2026-12-16 by an interrupted session; this session re-measured it, removed a hard-coded chunk count of 20 from the test (it depends on the interpreter's json module), and opened PR #291."
+context_for_next_session:
+  - "io_utils_names_stdout_IS_BUILT_ON__descriptor_fd_FD_1_BY_ANY_SPELLING_OR_ANOTHER_FD_WITH_THE_SAME_fstat_IDENTITY_AS_FD_1_AN_ORDINARY_PATH_IS_NEVER_STDOUT"
+  - "cli__status_stream_PICKS_STDERR_ONLY_WHEN_A_DESTINATION_NAMES_STDOUT_USED_BY_corpus_build_sweep_run_sweep_aggregate_sweep_plot"
+  - "WHEN_THE_CALLER_MERGES_THE_STREAMS_2_TO_1_THE_STATUS_LINE_STILL_FOLLOWS_THE_ARTIFACT_NOT_HANDLED"
+  - "OUT_x_json_REDIRECTED_TO_x_json_AN_ORDINARY_PATH_EQUAL_TO_THE_STDOUT_FILE_IS_DEFERRED_PER_THE_PLAN_COMMENT"
+  - "THE_NEW_TESTS_REPLACE_plot__import_matplotlib_WITH_A_STAND_IN_IN_THE_CHILD_ONE_TEST_USES_REAL_MATPLOTLIB_AND_SKIPS_IN_CI"
+followups: []
+---

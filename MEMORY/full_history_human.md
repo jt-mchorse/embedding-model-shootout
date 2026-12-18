@@ -2530,3 +2530,31 @@ on Python 3.11 and 3.12. With the source reverted, 43 tests fail (39 of the 44
 new ones and 4 existing `/proc` rows); the 5 new tests that pass are 4 named
 controls and the leading-zero test, which is the same on macOS before and
 after. Linux was not run locally; CI is the Linux run. PR #288.
+
+## 2026-12-18 — With `--out /dev/stdout`, the status line goes to stderr (#289)
+
+`--out /dev/stdout` has been a supported destination since #282, but `corpus
+build`, `sweep run`, `sweep aggregate` and `sweep plot` still printed their
+one-line status summary to stdout after the artifact. Whoever read the stream
+got the artifact plus one extra line, at exit 0. Measured on `main` 34bcb3a:
+`corpus validate` reported 2 findings on a corpus that `corpus build` had just
+written to stdout, and the JSON from `sweep run` and `sweep aggregate --format
+json` failed to parse with "Extra data".
+
+`io_utils.names_stdout` now answers whether a destination names the stream
+stdout is open on. It uses the same alias rule as the writers, so it is true
+for `/dev/stdout`, `/dev/fd/1`, a symlink to either, and another descriptor
+open on the same file or pipe as descriptor 1. The four commands send their
+status line to stderr in that case and leave it on stdout for every other
+destination. Two cases are not handled: a caller who merges stderr into
+stdout still gets the status line after the artifact, and an ordinary path
+that happens to be the file stdout is redirected to is not treated as stdout.
+
+The code commit was drafted on 2026-12-16 by a session that was interrupted.
+This session re-ran the reproduction and every gate, and changed one thing:
+the test no longer expects exactly 20 chunks from the `json` module, because
+that number depends on the interpreter. Suite: 1724 passed / 51 skipped before
+(measured on Python 3.11), 1753 / 52 after on Python 3.11 and 3.12. With the two source files reverted,
+19 of the 30 new tests fail on 3.11, 10 pass and 1 is skipped; the 10 that
+pass are the named controls. Linux was not run locally; CI is the Linux run.
+PR #291.

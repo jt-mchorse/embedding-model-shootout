@@ -424,6 +424,36 @@ def _descriptor_fd(path: Path) -> int | None:
     return None
 
 
+def names_stdout(path: str | Path) -> bool:
+    """True if a write to *path* lands in the stream this process's stdout is open on (#289).
+
+    For the CLI's status lines. #282 made `--out /dev/stdout` a destination,
+    and four commands then printed their one-line summary to stdout after the
+    artifact, so a consumer of the stream got the artifact plus a line that is
+    not part of it: `corpus validate` rejected the corpus `corpus build` had
+    just written there, and the JSON no longer parsed.
+
+    The question is asked of the name with `_descriptor_fd`, the rule the
+    writers use, so the two cannot disagree about what is an alias: a path
+    this returns True for is one the writer sends through the descriptor.
+    Descriptor 1 by any spelling (`/dev/stdout`, `/dev/fd/1`, a symlink to
+    either) is stdout. Another descriptor counts when it is open on the same
+    file or pipe as descriptor 1 (`--out /dev/fd/3 3>&1`), compared by
+    `fstat` identity, because the bytes then reach the same reader. An
+    ordinary path is never stdout here, whatever stdout is redirected to: the
+    writer replaces an ordinary file by rename.
+    """
+    fd = _descriptor_fd(Path(path))
+    if fd is None:
+        return False
+    if fd == 1:
+        return True
+    try:
+        return os.path.samestat(os.fstat(fd), os.fstat(1))
+    except (OSError, OverflowError, ValueError):
+        return False  # not open, or no descriptor at all: the write reports it
+
+
 def _check_descriptor(path: Path, fd: int) -> None:
     """Raise `EBADF`, naming *path*, unless descriptor *fd* is open for writing (#282).
 
