@@ -19,9 +19,16 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from .corpus import DEFAULT_MODULES, build_corpus, unimportable_modules, write_jsonl
-from .io_utils import atomic_write_text, check_writable, loads_json, resolve_or_absolute
+from .io_utils import (
+    atomic_write_text,
+    check_writable,
+    loads_json,
+    names_stdout,
+    resolve_or_absolute,
+)
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -97,6 +104,22 @@ def _refuse_result_input(flag: str, out_path: Path, results_dir: Path) -> int:
     return 2
 
 
+def _status_stream(*destinations: Path | str | None) -> TextIO:
+    """Where a command's one-line status goes: stdout, unless the artifact went there (#289).
+
+    `--out /dev/stdout` is a destination (#282), and the status line printed
+    after the artifact became part of what the consumer read: a corpus with a
+    trailing row its own validator rejects, JSON with trailing text, an SVG
+    that is no longer well-formed. When any destination names stdout
+    (`io_utils.names_stdout`, the writers' own alias rule) the line goes to
+    stderr instead, so stdout carries exactly the artifact. Any other
+    destination leaves it on stdout, as before.
+    """
+    if any(d is not None and names_stdout(d) for d in destinations):
+        return sys.stderr
+    return sys.stdout
+
+
 def _cmd_corpus_build(args: argparse.Namespace) -> int:
     modules = args.module or DEFAULT_MODULES
     out_path = Path(args.out)
@@ -133,7 +156,7 @@ def _cmd_corpus_build(args: argparse.Namespace) -> int:
         "modules_requested": len(modules),
         "modules_skipped": skipped,
     }
-    sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
+    _status_stream(out_path).write(json.dumps(summary, sort_keys=True) + "\n")
     return 0
 
 
@@ -269,7 +292,7 @@ def _cmd_sweep_run(args: argparse.Namespace) -> int:
     except OSError as e:
         sys.stderr.write(f"failed to write {out_path}: {e}\n")
         return 2
-    sys.stdout.write(
+    _status_stream(out_path).write(
         # Direct index, not `.get(5, 0.0)` (#123): this command hardcodes
         # `k_values=(1, 5, 10)` above, so 5 is always present, and a default
         # here would silently print `recall@5=0.000` if that tuple ever changed.
@@ -373,7 +396,7 @@ def _cmd_sweep_aggregate(args: argparse.Namespace) -> int:
     except OSError as e:
         sys.stderr.write(f"failed to write {out_path}: {e}\n")
         return 2
-    sys.stdout.write(f"aggregated {len(results)} results → {out_path}\n")
+    _status_stream(out_path).write(f"aggregated {len(results)} results → {out_path}\n")
     return 0
 
 
@@ -464,7 +487,7 @@ def _cmd_sweep_plot(args: argparse.Namespace) -> int:
         "png": str(png_path) if png_path else None,
         "svg": str(svg_path) if svg_path else None,
     }
-    sys.stdout.write(json.dumps(summary, sort_keys=True) + "\n")
+    _status_stream(png_path, svg_path).write(json.dumps(summary, sort_keys=True) + "\n")
     return 0
 
 
