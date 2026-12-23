@@ -28,6 +28,7 @@ from .io_utils import (
     loads_json,
     names_stdout,
     resolve_or_absolute,
+    stderr_or_discard,
 )
 
 
@@ -717,9 +718,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-    return args.func(args)
+    # Around the parse as well as the command (#293): argparse writes a usage
+    # error to `sys.stderr`, and with none it printed the usage line on stdout.
+    with stderr_or_discard():
+        parser = _build_parser()
+        args = parser.parse_args(argv)
+        return args.func(args)
 
 
 if __name__ == "__main__":  # pragma: no cover

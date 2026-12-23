@@ -37,13 +37,14 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import io
 import json
 import os
 import re
 import secrets
 import stat
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -452,6 +453,107 @@ def names_stdout(path: str | Path) -> bool:
         return os.path.samestat(os.fstat(fd), os.fstat(1))
     except (OSError, OverflowError, ValueError):
         return False  # not open, or no descriptor at all: the write reports it
+
+
+class _DiscardingStream(io.TextIOBase):
+    """A text stream that accepts every write and keeps none of it (#293)."""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, s: str) -> int:
+        return len(s)
+
+
+_STDERR_FD = 2
+
+
+def _occupy_closed_descriptor_2() -> tuple[int, int] | None:
+    """Open the null device on descriptor 2 if descriptor 2 is closed (#293).
+
+    Returns the `(st_dev, st_ino)` of what was opened, or `None` if
+    descriptor 2 was already open or the null device could not be put there:
+    this is a precaution, not something a command depends on.
+    """
+    try:
+        os.fstat(_STDERR_FD)
+    except OSError as e:
+        if e.errno != errno.EBADF:
+            return None
+    else:
+        return None
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return None
+    try:
+        if fd != _STDERR_FD:
+            # Descriptor 0 or 1 was closed as well and `os.open` returned
+            # that one; `dup2` makes its copy inheritable by default.
+            try:
+                os.dup2(fd, _STDERR_FD)
+            finally:
+                os.close(fd)
+        else:
+            os.set_inheritable(_STDERR_FD, True)  # as an ordinary stderr is
+        st = os.fstat(_STDERR_FD)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _release_descriptor_2(occupied: tuple[int, int]) -> None:
+    """Close descriptor 2 again if it is still what `_occupy_closed_descriptor_2` opened.
+
+    The command may have pointed descriptor 2 somewhere else in the meantime;
+    that descriptor is not this function's to close.
+    """
+    try:
+        st = os.fstat(_STDERR_FD)
+    except OSError:
+        return
+    if (st.st_dev, st.st_ino) == occupied:
+        with contextlib.suppress(OSError):
+            os.close(_STDERR_FD)
+
+
+@contextlib.contextmanager
+def stderr_or_discard() -> Iterator[None]:
+    """Give the block a stderr to write to when the process has none (#293).
+
+    Python sets `sys.stderr` to `None` when descriptor 2 is closed at startup
+    (`2>&-`, as some cron wrappers and daemons do). `sys.stderr.write(...)`
+    then raises `AttributeError`, so the CLI exited 1 with no message at its
+    first diagnostic, and argparse printed its usage line on stdout instead.
+
+    Two things are put in place for as long as the block runs, and both are
+    undone when it ends, so a program that calls `cli.main([...])` in process
+    finds `sys.stderr` and descriptor 2 as it left them:
+
+    - `sys.stderr`, when it is `None`, is a stream that discards what it is
+      given. With no stderr the diagnostics have nowhere to go; the exit code
+      and stdout are what `2>/dev/null` produces.
+    - Descriptor 2, when it is closed, is opened on the null device. The
+      kernel gives a new file the lowest free descriptor, so the writer's
+      temp file was opened on descriptor 2 (measured: 2 with stderr closed,
+      3 with `2>/dev/null`). Anything that writes to descriptor 2 by number,
+      such as a child process or a C library, would then have written into
+      the artifact.
+
+    A `sys.stderr` that is a stream is never touched, and neither is a
+    descriptor 2 that is open on anything.
+    """
+    occupied = _occupy_closed_descriptor_2()
+    replaced = sys.stderr is None
+    if replaced:
+        sys.stderr = _DiscardingStream()
+    try:
+        yield
+    finally:
+        if replaced:
+            sys.stderr = None
+        if occupied is not None:
+            _release_descriptor_2(occupied)
 
 
 def _check_descriptor(path: Path, fd: int) -> None:
