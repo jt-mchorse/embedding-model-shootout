@@ -2582,3 +2582,37 @@ only the 6 tests that make `is_dir` raise fail, because the real over-long
 and unsearchable paths no longer raise there. The tests do not ask which
 interpreter is running. Linux was not run locally; CI is the Linux run.
 PR #292.
+
+## 2026-12-23 — Issue #293: the CLI crashed when started with stderr closed
+
+When a process is started with standard error closed (`2>&-`, which some cron
+wrappers and daemons do), Python sets `sys.stderr` to `None`. Every diagnostic
+in the CLI is a `sys.stderr.write(...)`, so the first one raised
+`AttributeError` and the command exited 1 with no message. Measured on main
+e529e40 with Python 3.11: `corpus build --module json --module nosuchmod_xyz
+--out /dev/stdout` exits 0 with 21,826 bytes under `2>/dev/null` and exits 1
+with 0 bytes under `2>&-`, because the "skipped module" warning comes before
+the write. `corpus validate` on a corpus with findings lost its totals row,
+`sweep plot` without matplotlib exited 1 instead of 3, and an argparse usage
+error printed its usage line on stdout. With descriptor 2 free, the writer's
+temp file was also opened on descriptor 2.
+
+The fix is one context manager, `io_utils.stderr_or_discard`, around the whole
+of `cli.main`, argument parsing included. While the command runs, a missing
+`sys.stderr` is replaced by a stream that discards what it is given, and a
+closed descriptor 2 is opened on the null device so no output file can be
+given that number. Both are undone when `main` returns, so a program that
+calls `cli.main` in process finds its own state unchanged. A stderr that
+exists is never touched. The work was started by a session that was
+interrupted on 2026-12-22; its draft left the null device on descriptor 2 for
+the life of the process, and this session changed that to match the fix
+already merged in llm-eval-harness for the same problem.
+
+Suite: 1836 passed / 52 skipped on Python 3.11 and on 3.12 (the count before
+the change was not measured). The 59 new tests run each command in real child
+processes with descriptor 2 closed and compare stdout, output files and exit
+code with the same command under `2>/dev/null`. With `cli.py` and
+`io_utils.py` reverted, 44 fail and 15 pass on both interpreters; the 15 are
+the 14 named controls and one test that checks the test helper really starts
+a child without a stderr. Linux was not run locally; CI is the Linux run.
+Closed stdout and stdin were not looked at. PR #294.

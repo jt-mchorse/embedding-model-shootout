@@ -2976,3 +2976,24 @@ context_for_next_session:
   - "PR_291_FOR_289_AND_PR_292_BOTH_APPEND_TO_MEMORY_full_history_AND_BOTH_EDIT_cli_py_THE_SECOND_TO_MERGE_NEEDS_A_REBASE"
 followups: []
 ---
+
+---
+session: 2026-12-23T08:26Z
+issue: 293
+branch: session/2026-12-22-0856-issue-293
+focus: WITH_STDERR_CLOSED_AT_STARTUP_sys_stderr_IS_None_AND_EVERY_DIAGNOSTIC_CRASHED_THE_CLI_AT_EXIT_1_NOW_cli_main_RUNS_INSIDE_io_utils_stderr_or_discard_AND_MATCHES_2_DEV_NULL
+phase: shipped
+delta:
+  files_changed: 3
+  tests_added: 59
+  suite: "3.11 CI-shaped (.[dev]) 1836 passed / 52 skipped; 3.12 .[dev] 1836 / 52; before not measured; ruff check + format clean"
+decisions_made: []
+measured: "main e529e40 (macOS, 3.11.14), each command under stderr=DEVNULL vs descriptor 2 closed before exec: corpus build --module json --module nosuchmod_xyz --out /dev/stdout exit 0 with 21826 bytes vs exit 1 with 0 bytes; corpus validate bad.jsonl exit 1 with 42 bytes vs exit 1 with 0 bytes; sweep plot without matplotlib exit 3 vs exit 1; corpus validate nope.jsonl exit 2 vs exit 1; an argparse usage error exit 2 with 0 bytes vs exit 2 with 44 bytes on stdout; the writer's temp file on descriptor 3 vs descriptor 2. After: every row identical in both modes and the temp file is on descriptor 3. Exit codes the same on 3.12.12. Revert probe (cli.py + io_utils.py from origin/main, pycache cleared, new file only), 3.11 and 3.12: 44 red / 15 green, green = 14 test_control_* cases + the test that checks the child really starts without a stderr. Linux not run locally; CI is the Linux run. Draft left uncommitted by a session interrupted on 2026-12-22; this session re-measured it and changed the helper to close descriptor 2 again when main returns (the draft left the null device there for the life of the process), following the shape merged in llm-eval-harness. PR #294."
+context_for_next_session:
+  - "io_utils_stderr_or_discard_IS_THE_ONE_SEAM_cli_main_WRAPS_THE_PARSE_AND_THE_COMMAND_IN_IT_A_NEW_ENTRY_POINT_MUST_DO_THE_SAME"
+  - "INSIDE_THE_BLOCK_A_None_sys_stderr_IS_A_DISCARDING_STREAM_AND_A_CLOSED_DESCRIPTOR_2_IS_THE_NULL_DEVICE_BOTH_ARE_UNDONE_ON_EXIT"
+  - "DESCRIPTOR_2_IS_CLOSED_AGAIN_ONLY_IF_IT_IS_STILL_THE_FILE_THE_HELPER_OPENED_COMPARED_BY_st_dev_AND_st_ino"
+  - "THE_TEST_FILE_IMPORTS_io_utils_NOT_THE_HELPER_NAME_SO_IT_STILL_COLLECTS_AGAINST_UNFIXED_CODE_A_TOP_LEVEL_IMPORT_OF_THE_HELPER_MADE_THE_REVERT_PROBE_A_COLLECTION_ERROR"
+  - "CLOSED_STDOUT_OR_STDIN_AT_STARTUP_WAS_NOT_MEASURED_OR_CHANGED"
+followups: []
+---
